@@ -1,128 +1,125 @@
-import csv
-import datetime
 import hashlib
 import json
-import logging
 import shutil
+from datetime import datetime
 from pathlib import Path
 
-BASE = Path(__file__).resolve().parent
-PASTA_ENTRADA = BASE / "entrada"
-PASTA_SAIDA = BASE / "saida"
-PASTA_LOGS = BASE / "logs"
+from relatorios import gerar_relatorios
 
-for p in (PASTA_ENTRADA, PASTA_SAIDA, PASTA_LOGS):
-    p.mkdir(parents=True, exist_ok=True)
-
-logging.basicConfig(
-    filename=PASTA_LOGS / "rotina.log",
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    encoding="utf-8",
-)
+BASE_DIR = Path(__file__).resolve().parent
+PASTA_ENTRADA = BASE_DIR / "entrada"
+PASTA_SAIDA = BASE_DIR / "saida"
+PASTA_LOGS = BASE_DIR / "logs"
+ARQUIVO_HASHES = PASTA_LOGS / "hashes_vistos.json"
 
 CATEGORIAS = {
-    "briefs_e_textos": {".txt", ".md", ".rtf", ".doc", ".docx"},
-    "planilhas_e_dados": {".csv", ".xlsx", ".xls", ".json", ".xml"},
-    "documentos_e_pdfs": {".pdf"},
-    "imagens_e_midia": {".png", ".jpg", ".jpeg", ".webp"},
-    "pacotes_e_codigo": {".zip", ".rar", ".7z", ".py", ".sql"},
+    "documentos": {".pdf", ".doc", ".docx", ".txt", ".md", ".rtf"},
+    "planilhas": {".csv", ".xls", ".xlsx", ".ods"},
+    "imagens": {".png", ".jpg", ".jpeg", ".webp", ".gif"},
+    "codigo": {".py", ".sh", ".json", ".html", ".css", ".js"},
 }
 
-def classificar_extensao(ext: str) -> str:
-    ext = ext.lower()
-    for nome_cat, exts in CATEGORIAS.items():
-        if ext in exts:
-            return nome_cat
+
+def detectar_categoria(extensao: str) -> str:
+    ext = extensao.lower()
+    for categoria, extensoes in CATEGORIAS.items():
+        if ext in extensoes:
+            return categoria
     return "outros"
 
-def hash_arquivo(caminho: Path) -> str:
+
+def calcular_sha256(caminho: Path) -> str:
     h = hashlib.sha256()
-    with open(caminho, "rb") as f:
+    with caminho.open("rb") as f:
         for bloco in iter(lambda: f.read(65536), b""):
             h.update(bloco)
-    return h.hexdigest()[:12]
+    return h.hexdigest()
 
-def carregar_historico(caminho_json: Path) -> dict:
-    if not caminho_json.exists():
+
+def carregar_hashes() -> dict:
+    if not ARQUIVO_HASHES.exists():
         return {}
     try:
-        dados = json.loads(caminho_json.read_text(encoding="utf-8"))
-        return {item.get("hash_curto"): item for item in dados if item.get("hash_curto")}
+        dados = json.loads(ARQUIVO_HASHES.read_text(encoding="utf-8"))
+        return dados if isinstance(dados, dict) else {}
     except Exception:
         return {}
 
-def executar_rotina_diaria():
-    logging.info("=== Inicio da rotina diaria de freelancer ===")
-    agora_dt = datetime.datetime.now()
-    data_hora = agora_dt.strftime("%Y-%m-%d %H:%M:%S")
-    dia_str = agora_dt.strftime("%Y-%m-%d")
 
-    historico_path = PASTA_SAIDA / "resumo_diario_freela.json"
-    historico_existente = carregar_historico(historico_path)
-    registros = list(historico_existente.values())
+def salvar_hashes(hashes: dict) -> None:
+    PASTA_LOGS.mkdir(parents=True, exist_ok=True)
+    ARQUIVO_HASHES.write_text(json.dumps(hashes, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    novos_count = 0
-    duplicados_count = 0
-    total_bytes_hoje = 0
 
-    arquivos = [f for f in sorted(PASTA_ENTRADA.iterdir()) if f.is_file()]
+def executar_rotina() -> None:
+    PASTA_ENTRADA.mkdir(parents=True, exist_ok=True)
+    PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
+    PASTA_LOGS.mkdir(parents=True, exist_ok=True)
 
-    for arq in arquivos:
-        h_curto = hash_arquivo(arq)
-        categoria = classificar_extensao(arq.suffix)
-        pasta_cat = PASTA_SAIDA / categoria
-        pasta_cat.mkdir(parents=True, exist_ok=True)
-        destino = pasta_cat / arq.name
+    hashes_vistos = carregar_hashes()
+    itens_relatorio = []
 
-        if h_curto in historico_existente:
-            duplicados_count += 1
-            shutil.move(str(arq), str(destino))
-            logging.warning("Arquivo duplicado movido para '%s': %s (hash=%s)", destino, arq.name, h_curto)
-            continue
-
-        shutil.move(str(arq), str(destino))
-        tamanho = destino.stat().st_size
-        total_bytes_hoje += tamanho
-        novos_count += 1
-
-        item = {
-            "data_hora": data_hora,
-            "dia": dia_str,
-            "arquivo": arq.name,
-            "categoria": categoria,
-            "extensao": arq.suffix.lower() or "sem_ext",
-            "tamanho_bytes": tamanho,
-            "tamanho_kb": round(tamanho / 1024, 2),
-            "hash_curto": h_curto,
-            "destino": str(destino),
-        }
-        registros.append(item)
-        historico_existente[h_curto] = item
-        logging.info("Processado '%s' [%s] (%d B) -> %s", arq.name, categoria, tamanho, destino)
-
-    csv_path = PASTA_SAIDA / "resumo_diario_freela.csv"
-    campos = [
-        "data_hora", "dia", "arquivo", "categoria", "extensao",
-        "tamanho_bytes", "tamanho_kb", "hash_curto", "destino"
-    ]
-    with open(csv_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=campos)
-        writer.writeheader()
-        writer.writerows(registros)
-
-    historico_path.write_text(
-        json.dumps(registros, indent=2, ensure_ascii=False),
-        encoding="utf-8",
+    arquivos = sorted(
+        [p for p in PASTA_ENTRADA.iterdir() if p.is_file() and p.name != ".gitkeep"],
+        key=lambda p: p.name.lower(),
     )
 
-    resumo_msg = (
-        f"Rotina diaria [{dia_str}] -> Novos: {novos_count} | "
-        f"Duplicados: {duplicados_count} | Volume hoje: {round(total_bytes_hoje / 1024, 2)} KB"
-    )
-    logging.info(resumo_msg)
-    print(resumo_msg)
-    print(f"Relatorio CSV: {csv_path}")
+    for arquivo in arquivos:
+        extensao = arquivo.suffix.lower()
+        categoria = detectar_categoria(extensao)
+        tamanho_bytes = arquivo.stat().st_size
+
+        try:
+            digest = calcular_sha256(arquivo)
+            if digest in hashes_vistos:
+                destino_dup = PASTA_SAIDA / "_duplicados" / arquivo.name
+                destino_dup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(arquivo), str(destino_dup))
+                itens_relatorio.append({
+                    "arquivo": arquivo.name,
+                    "categoria": categoria,
+                    "extensao": extensao,
+                    "status": "duplicado",
+                    "tamanho_bytes": tamanho_bytes,
+                    "sha256": digest,
+                    "destino": str(destino_dup.relative_to(BASE_DIR)),
+                    "observacao": f"Duplicado de {hashes_vistos[digest].get('arquivo', 'arquivo anterior')}",
+                })
+            else:
+                destino_final = PASTA_SAIDA / categoria / arquivo.name
+                destino_final.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(arquivo), str(destino_final))
+                hashes_vistos[digest] = {
+                    "arquivo": arquivo.name,
+                    "destino": str(destino_final.relative_to(BASE_DIR)),
+                    "registrado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                }
+                itens_relatorio.append({
+                    "arquivo": arquivo.name,
+                    "categoria": categoria,
+                    "extensao": extensao,
+                    "status": "novo",
+                    "tamanho_bytes": tamanho_bytes,
+                    "sha256": digest,
+                    "destino": str(destino_final.relative_to(BASE_DIR)),
+                    "observacao": "Movido e catalogado com sucesso",
+                })
+        except Exception as erro:
+            itens_relatorio.append({
+                "arquivo": arquivo.name,
+                "categoria": categoria,
+                "extensao": extensao,
+                "status": "erro",
+                "tamanho_bytes": tamanho_bytes,
+                "sha256": "",
+                "destino": "",
+                "observacao": str(erro),
+            })
+
+    salvar_hashes(hashes_vistos)
+    caminhos = gerar_relatorios(PASTA_SAIDA, itens_relatorio)
+    print(f"Relatorios gerados: CSV={caminhos['csv'].name} | JSON={caminhos['json'].name} | MD={caminhos['markdown'].name}")
+
 
 if __name__ == "__main__":
-    executar_rotina_diaria()
+    executar_rotina()
