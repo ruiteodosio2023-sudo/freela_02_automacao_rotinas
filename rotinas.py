@@ -59,6 +59,16 @@ def registrar_log(linha: str) -> None:
         f.write(linha + "\n")
 
 
+def resolver_destino(destino: Path) -> Path:
+    if not destino.exists():
+        return destino
+    contador = 1
+    while True:
+        candidato = destino.with_name(f"{destino.stem}_{contador}{destino.suffix}")
+        if not candidato.exists():
+            return candidato
+        contador += 1
+
 def executar_rotina(dry_run: bool = False) -> None:
     PASTA_ENTRADA.mkdir(parents=True, exist_ok=True)
     PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
@@ -80,7 +90,7 @@ def executar_rotina(dry_run: bool = False) -> None:
         try:
             digest = calcular_sha256(arquivo)
             if digest in hashes_vistos:
-                destino_dup = PASTA_SAIDA / "_duplicados" / arquivo.name
+                destino_dup = resolver_destino(PASTA_SAIDA / "_duplicados" / arquivo.name)
                 if not dry_run:
                     destino_dup.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(arquivo), str(destino_dup))
@@ -99,7 +109,7 @@ def executar_rotina(dry_run: bool = False) -> None:
                     ),
                 })
             else:
-                destino_final = PASTA_SAIDA / categoria / arquivo.name
+                destino_final = resolver_destino(PASTA_SAIDA / categoria / arquivo.name)
                 if not dry_run:
                     destino_final.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(arquivo), str(destino_final))
