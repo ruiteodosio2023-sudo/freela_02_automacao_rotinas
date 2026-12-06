@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import json
 import shutil
@@ -51,7 +52,7 @@ def salvar_hashes(hashes: dict) -> None:
     ARQUIVO_HASHES.write_text(json.dumps(hashes, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def executar_rotina() -> None:
+def executar_rotina(dry_run: bool = False) -> None:
     PASTA_ENTRADA.mkdir(parents=True, exist_ok=True)
     PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
     PASTA_LOGS.mkdir(parents=True, exist_ok=True)
@@ -73,8 +74,9 @@ def executar_rotina() -> None:
             digest = calcular_sha256(arquivo)
             if digest in hashes_vistos:
                 destino_dup = PASTA_SAIDA / "_duplicados" / arquivo.name
-                destino_dup.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(arquivo), str(destino_dup))
+                if not dry_run:
+                    destino_dup.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(arquivo), str(destino_dup))
                 itens_relatorio.append({
                     "arquivo": arquivo.name,
                     "categoria": categoria,
@@ -83,17 +85,22 @@ def executar_rotina() -> None:
                     "tamanho_bytes": tamanho_bytes,
                     "sha256": digest,
                     "destino": str(destino_dup.relative_to(BASE_DIR)),
-                    "observacao": f"Duplicado de {hashes_vistos[digest].get('arquivo', 'arquivo anterior')}",
+                    "observacao": (
+                        f"[DRY-RUN] Duplicado de {hashes_vistos[digest].get('arquivo', 'arquivo anterior')}"
+                        if dry_run
+                        else f"Duplicado de {hashes_vistos[digest].get('arquivo', 'arquivo anterior')}"
+                    ),
                 })
             else:
                 destino_final = PASTA_SAIDA / categoria / arquivo.name
-                destino_final.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(arquivo), str(destino_final))
-                hashes_vistos[digest] = {
-                    "arquivo": arquivo.name,
-                    "destino": str(destino_final.relative_to(BASE_DIR)),
-                    "registrado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                }
+                if not dry_run:
+                    destino_final.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(arquivo), str(destino_final))
+                    hashes_vistos[digest] = {
+                        "arquivo": arquivo.name,
+                        "destino": str(destino_final.relative_to(BASE_DIR)),
+                        "registrado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    }
                 itens_relatorio.append({
                     "arquivo": arquivo.name,
                     "categoria": categoria,
@@ -102,7 +109,7 @@ def executar_rotina() -> None:
                     "tamanho_bytes": tamanho_bytes,
                     "sha256": digest,
                     "destino": str(destino_final.relative_to(BASE_DIR)),
-                    "observacao": "Movido e catalogado com sucesso",
+                    "observacao": "[DRY-RUN] Simulacao sem mover arquivo" if dry_run else "Movido e catalogado com sucesso",
                 })
         except Exception as erro:
             itens_relatorio.append({
@@ -116,10 +123,23 @@ def executar_rotina() -> None:
                 "observacao": str(erro),
             })
 
-    salvar_hashes(hashes_vistos)
+    if not dry_run:
+        salvar_hashes(hashes_vistos)
     caminhos = gerar_relatorios(PASTA_SAIDA, itens_relatorio)
-    print(f"Relatorios gerados: CSV={caminhos['csv'].name} | JSON={caminhos['json'].name} | MD={caminhos['markdown'].name}")
+    modo = " [DRY-RUN]" if dry_run else ""
+    print(f"Relatorios gerados{modo}: CSV={caminhos['csv'].name} | JSON={caminhos['json'].name} | MD={caminhos['markdown'].name}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Automacao de rotina diaria de arquivos para freela.")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Simula a triagem e gera relatorios sem mover arquivos nem alterar hashes_vistos.json.",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    executar_rotina()
+    args = parse_args()
+    executar_rotina(dry_run=args.dry_run)
