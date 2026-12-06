@@ -1,0 +1,6 @@
+logs/*.log
+saida/*
+!saida/.gitkeep
+entrada/*
+!entrada/.gitkeep
+__pycache__/
