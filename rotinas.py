@@ -143,7 +143,7 @@ def executar_rotina(dry_run: bool = False) -> None:
     if not dry_run:
         salvar_hashes(hashes_vistos)
 
-    caminhos = gerar_relatorios(PASTA_SAIDA, itens_relatorio)
+    caminhos = gerar_relatorios(PASTA_SAIDA, itens_relatorio, caminho_log=str(ARQUIVO_LOG.relative_to(BASE_DIR)))
 
     total = len(itens_relatorio)
     novos = sum(1 for i in itens_relatorio if i["status"] == "novo")
