@@ -12,6 +12,7 @@ PASTA_ENTRADA = BASE_DIR / "entrada"
 PASTA_SAIDA = BASE_DIR / "saida"
 PASTA_LOGS = BASE_DIR / "logs"
 ARQUIVO_HASHES = PASTA_LOGS / "hashes_vistos.json"
+ARQUIVO_LOG = PASTA_LOGS / "execucoes.log"
 
 CATEGORIAS = {
     "documentos": {".pdf", ".doc", ".docx", ".txt", ".md", ".rtf"},
@@ -50,6 +51,12 @@ def carregar_hashes() -> dict:
 def salvar_hashes(hashes: dict) -> None:
     PASTA_LOGS.mkdir(parents=True, exist_ok=True)
     ARQUIVO_HASHES.write_text(json.dumps(hashes, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def registrar_log(linha: str) -> None:
+    PASTA_LOGS.mkdir(parents=True, exist_ok=True)
+    with ARQUIVO_LOG.open("a", encoding="utf-8") as f:
+        f.write(linha + "\n")
 
 
 def executar_rotina(dry_run: bool = False) -> None:
@@ -125,9 +132,25 @@ def executar_rotina(dry_run: bool = False) -> None:
 
     if not dry_run:
         salvar_hashes(hashes_vistos)
+
     caminhos = gerar_relatorios(PASTA_SAIDA, itens_relatorio)
-    modo = " [DRY-RUN]" if dry_run else ""
-    print(f"Relatorios gerados{modo}: CSV={caminhos['csv'].name} | JSON={caminhos['json'].name} | MD={caminhos['markdown'].name}")
+
+    total = len(itens_relatorio)
+    novos = sum(1 for i in itens_relatorio if i["status"] == "novo")
+    duplicados = sum(1 for i in itens_relatorio if i["status"] == "duplicado")
+    erros = sum(1 for i in itens_relatorio if i["status"] == "erro")
+    modo = "DRY-RUN" if dry_run else "REAL"
+    agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    linha_log = (
+        f"[{agora}] modo={modo} total={total} novos={novos} "
+        f"duplicados={duplicados} erros={erros} csv={caminhos['csv'].name}"
+    )
+    registrar_log(linha_log)
+
+    print(f"Resumo [{modo}] -> Total: {total} | Novos: {novos} | Duplicados: {duplicados} | Erros: {erros}")
+    print(f"Relatorios: {caminhos['csv'].name}, {caminhos['json'].name}, {caminhos['markdown'].name}")
+    print(f"Log atualizado em: {ARQUIVO_LOG.relative_to(BASE_DIR)}")
 
 
 def parse_args() -> argparse.Namespace:
