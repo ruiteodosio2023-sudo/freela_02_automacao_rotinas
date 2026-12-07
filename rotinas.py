@@ -14,6 +14,8 @@ PASTA_LOGS = BASE_DIR / "logs"
 ARQUIVO_HASHES = PASTA_LOGS / "hashes_vistos.json"
 ARQUIVO_LOG = PASTA_LOGS / "execucoes.log"
 
+EXTENSOES_IGNORADAS = {".tmp", ".part", ".crdownload", ".download", ".bak"}
+
 CATEGORIAS = {
     "documentos": {".pdf", ".doc", ".docx", ".txt", ".md", ".rtf"},
     "planilhas": {".csv", ".xls", ".xlsx", ".ods"},
